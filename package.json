@@ -1,0 +1,53 @@
+{
+	"name": "@navikt/navno-archive-client",
+	"version": "0.1.0",
+	"description": "The calls to OpenSearch, the bucket of files and the PDF app that read the CMS archive of nav.no",
+	"license": "MIT",
+	"repository": "navikt/navno-archive-client",
+	"files": [
+		"dist",
+		"API.md"
+	],
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": {
+			"types": "./dist/index.d.mts",
+			"import": "./dist/index.mjs"
+		},
+		"./files": {
+			"types": "./dist/files.d.mts",
+			"import": "./dist/files.mjs"
+		},
+		"./pdf": {
+			"types": "./dist/pdf.d.mts",
+			"import": "./dist/pdf.mjs"
+		}
+	},
+	"publishConfig": {
+		"registry": "https://npm.pkg.github.com"
+	},
+	"scripts": {
+		"build": "tsdown",
+		"lint": "oxfmt --check && oxlint && tsc --noEmit",
+		"format": "oxfmt",
+		"test": "node --test \"test/*.test.ts\"",
+		"test:opensearch": "node --env-file=.env.development --test \"test/opensearch/*.test.ts\""
+	},
+	"dependencies": {
+		"@itsy/corgi": "1.5.0",
+		"@itsy/speck": "1.0.0"
+	},
+	"devDependencies": {
+		"@types/node": "26.6.11",
+		"oxfmt": "0.81.0",
+		"oxlint": "1.96.0",
+		"oxlint-tsgolint": "7.0.2009",
+		"tsdown": "0.23.8",
+		"typescript": "6.0.3"
+	},
+	"engines": {
+		"node": ">=24"
+	},
+	"packageManager": "pnpm@12.27.0"
+}
