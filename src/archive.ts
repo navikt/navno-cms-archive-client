@@ -11,8 +11,12 @@ import { createUrlLookup, type UrlAnswer, type UrlQuestion } from './openByUrl.t
 import { createLinkLookup, type LinkingPage, type SnapshotTitle } from './linkedFrom.ts';
 import { createOpenSearch, type OpenSearchOptions } from './openSearch.ts';
 import { createSearch, type FilterValues, type PeriodFilter, type SearchQuery, type SearchResult } from './search.ts';
+import { SITE_ORIGIN, siteOriginOf } from './siteUrl.ts';
 
-/** The options of `createArchive()`: the options of the client of OpenSearch, and the way of the period filter. */
+/**
+ * The options of `createArchive()`: the options of the client of OpenSearch, the way of the period filter, and the
+ * origin of the URLs in the archive.
+ */
 export type ArchiveOptions = OpenSearchOptions & {
 	/**
 	 * How `search()` reads the filter "On the site between". `on-site`: the versions that were on the site at some time
@@ -20,6 +24,13 @@ export type ArchiveOptions = OpenSearchOptions & {
 	 * @default DEFAULT_PERIOD_FILTER of `search.ts`
 	 */
 	periodFilter?: PeriodFilter;
+	/**
+	 * The origin that the URLs in the archive have, such as `https://www.ekstern.dev.nav.no` in dev. `openByUrl()` and
+	 * the filter `urlPrefix` of `search()` read a URL on nav.no as the same path on it. `createArchive()` throws a
+	 * `RangeError` for a value that is not an origin.
+	 * @default SITE_ORIGIN of `siteUrl.ts`
+	 */
+	siteOrigin?: string;
 };
 
 const statusSchema = s.literal('page', 'gone', 'redirect');
@@ -213,10 +224,12 @@ export type Archive = {
 	 * the URL is left out, and so is its query string when no snapshot has the URL with it.
 	 */
 	pageWithUrl: (url: string, before: string) => Promise<string | undefined>;
+	/** The origin that the URLs in the archive have: the option `siteOrigin`, without a slash at the end. */
+	siteOrigin: string;
 };
 
 /**
- * Makes a reader of the archive.
+ * Makes a reader of the archive. Throws a `RangeError` for a `siteOrigin` that is not an origin, before any request.
  *
  * @example
  * ```ts
@@ -227,9 +240,14 @@ export type Archive = {
  * });
  * const versions = await archive.versions('baf59cae-6de9-48fb-b8fb-4d873a275112:no');
  * versions[0]; // { key: 'baf59cae-…:no', number: 1, status: 'page', capturedAt: '2021-05-10T11:03:55.468Z', … }
+ * archive.siteOrigin; // 'https://www.nav.no'
+ *
+ * createArchive({ ...options, siteOrigin: 'https://www.ekstern.dev.nav.no/' }).siteOrigin; // 'https://www.ekstern.dev.nav.no'
  * ```
  */
-export const createArchive = ({ periodFilter, ...options }: ArchiveOptions): Archive => {
+export const createArchive = ({ periodFilter, siteOrigin = SITE_ORIGIN, ...options }: ArchiveOptions): Archive => {
+	// Checked here, so that a wrong value fails when the archive is made, and not as `never` for every URL
+	const origin = siteOriginOf(siteOrigin);
 	const openSearch = createOpenSearch(options);
 	const { readDocument } = openSearch;
 	const { pages: pagesIndex, snapshots: snapshotsIndex, files: filesIndex, state: stateIndex } = openSearch.indices;
@@ -277,10 +295,11 @@ export const createArchive = ({ periodFilter, ...options }: ArchiveOptions): Arc
 
 	return {
 		...reader,
-		...createSearch(openSearch, periodFilter === undefined ? {} : { periodFilter }),
+		...createSearch(openSearch, { ...(periodFilter === undefined ? {} : { periodFilter }), siteOrigin: origin }),
 		// `openByUrl()` reads each page that has had the URL with `page()`, `versions()` and `title()` above
-		...createUrlLookup(openSearch, reader),
+		...createUrlLookup(openSearch, reader, { siteOrigin: origin }),
 		...createCoverage(openSearch),
 		...createLinkLookup(openSearch),
+		siteOrigin: origin,
 	};
 };

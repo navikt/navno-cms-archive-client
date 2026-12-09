@@ -8,7 +8,7 @@ import * as s from '@itsy/speck';
 import { excerptOf, type Part } from './excerpt.ts';
 import { startOfDay, startOfNextDay } from './format.ts';
 import { parseSearchText, type SearchText } from './searchText.ts';
-import { urlPrefixOf } from './siteUrl.ts';
+import { SITE_ORIGIN, siteOriginOf, urlPrefixOf } from './siteUrl.ts';
 import type { PageSummary } from './archive.ts';
 import { documentId, type OpenSearch } from './openSearch.ts';
 import {
@@ -104,6 +104,11 @@ export type FilterValues = { types: string[]; languages: string[] };
 export type SearchOptions = {
 	/** @default DEFAULT_PERIOD_FILTER */
 	periodFilter?: PeriodFilter;
+	/**
+	 * The origin that the URLs in the archive have. The filter `urlPrefix` reads a URL on nav.no as the same path on it.
+	 * @default SITE_ORIGIN
+	 */
+	siteOrigin?: string;
 };
 
 /** What `createSearch()` returns. */
@@ -256,7 +261,8 @@ const noHits = (page: number): SearchResult => ({ matchingPages: 0, hits: [], pa
 const keysOfBuckets = (buckets: { key: string }[] | undefined) => (buckets ?? []).map((bucket) => bucket.key);
 
 /**
- * Makes the search of the archive, with `search()` and `filterValues()`.
+ * Makes the search of the archive, with `search()` and `filterValues()`. Throws a `RangeError` for a `siteOrigin` that
+ * is not an origin.
  *
  * @example
  * ```ts
@@ -269,9 +275,10 @@ const keysOfBuckets = (buckets: { key: string }[] | undefined) => (buckets ?? []
  */
 export const createSearch = (
 	openSearch: OpenSearch,
-	{ periodFilter = DEFAULT_PERIOD_FILTER }: SearchOptions = {}
+	{ periodFilter = DEFAULT_PERIOD_FILTER, siteOrigin = SITE_ORIGIN }: SearchOptions = {}
 ): Search => {
 	const { pages: pagesIndex, snapshots: snapshotsIndex } = openSearch.indices;
+	const origin = siteOriginOf(siteOrigin);
 
 	// Lists the keys of the pages that have one of the statuses now. No list, and no request, when every status or none
 	// is chosen: a form sends nothing for a box that is not ticked, so none means that the filter is not there. An
@@ -391,7 +398,7 @@ export const createSearch = (
 			const filters: Filters = {
 				types: query.types,
 				languages: query.languages,
-				urlPrefix: query.urlPrefix === undefined ? undefined : urlPrefixOf(query.urlPrefix),
+				urlPrefix: query.urlPrefix === undefined ? undefined : urlPrefixOf(query.urlPrefix, origin),
 				keys,
 				...(periodFilter === 'on-site'
 					? { onSite: { start, end, ids: [...idByKey.values()] } }

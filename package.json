@@ -1,6 +1,6 @@
 {
 	"name": "@navikt/navno-archive-client",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "The calls to OpenSearch, the bucket of files and the PDF app that read the CMS archive of nav.no",
 	"license": "MIT",
 	"repository": "navikt/navno-archive-client",

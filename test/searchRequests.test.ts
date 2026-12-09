@@ -107,11 +107,12 @@ const answerNameOf = (url: URL) => {
 };
 
 // Makes the search with a client whose `fetch` records the path with its query string and the body of each request,
-// and answers with `answers`. Without `periodFilter`, the search is made without options.
+// and answers with `answers`. Without `periodFilter` and `siteOrigin`, the search is made without options.
 const recordedSearch = ({
 	periodFilter,
+	siteOrigin,
 	change,
-}: { periodFilter?: PeriodFilter; change?: (answers: Record<string, unknown>) => void } = {}) => {
+}: { periodFilter?: PeriodFilter; siteOrigin?: string; change?: (answers: Record<string, unknown>) => void } = {}) => {
 	const answers = defaultAnswers();
 	change?.(answers);
 	const sent: { path: string; body: unknown }[] = [];
@@ -124,7 +125,8 @@ const recordedSearch = ({
 		return Response.json(answers[answerNameOf(url)]);
 	};
 	const openSearch = createOpenSearch({ url: 'http://opensearch.test', username: 'user', password: 'password', fetch });
-	return { ...(periodFilter ? createSearch(openSearch, { periodFilter }) : createSearch(openSearch)), sent };
+	const options = { ...(periodFilter ? { periodFilter } : {}), ...(siteOrigin ? { siteOrigin } : {}) };
+	return { ...(periodFilter || siteOrigin ? createSearch(openSearch, options) : createSearch(openSearch)), sent };
 };
 
 // The period from 10 to 20 November 2026 in Norway
@@ -297,5 +299,42 @@ test('throws when more pages have a snapshot from the start of the period than a
 
 	await assert.rejects(search({ text: 'dagpenger', ...PERIOD }), {
 		message: `More than 1 pages have a snapshot from ${START} or before`,
+	});
+});
+
+// The filter on the start of the URL is in the search for the keys of the hits, and in the request for their versions
+const prefixClausesOf = (sent: { body: unknown }[]) =>
+	sent.flatMap(({ body }) => JSON.stringify(body ?? null).match(/\{"prefix":\{"url":"[^"]*"\}\}/gu) ?? []);
+
+// Found in the viewer in dev on 2026-12-09: every URL in the archive there starts with https://www.ekstern.dev.nav.no
+test('filters on the start of a URL on nav.no as the same path on the origin that the search is given', async () => {
+	const dev = recordedSearch({ siteOrigin: 'https://www.ekstern.dev.nav.no' });
+	await dev.search({ text: 'dagpenger', urlPrefix: 'www.nav.no/no/' });
+	const prod = recordedSearch();
+	await prod.search({ text: 'dagpenger', urlPrefix: 'www.nav.no/no/' });
+
+	assert.deepEqual(prefixClausesOf(dev.sent), [
+		'{"prefix":{"url":"https://www.ekstern.dev.nav.no/no/"}}',
+		'{"prefix":{"url":"https://www.ekstern.dev.nav.no/no/"}}',
+	]);
+	assert.deepEqual(prefixClausesOf(prod.sent), [
+		'{"prefix":{"url":"https://www.nav.no/no/"}}',
+		'{"prefix":{"url":"https://www.nav.no/no/"}}',
+	]);
+});
+
+test('has no filter for the whole site on the origin that the search is given', async () => {
+	const { search, sent } = recordedSearch({ siteOrigin: 'https://www.ekstern.dev.nav.no' });
+	await search({ text: 'dagpenger', urlPrefix: 'www.ekstern.dev.nav.no' });
+
+	assert.deepEqual(prefixClausesOf(sent), []);
+});
+
+test('throws a RangeError for an origin that is not an origin, when the search is made', () => {
+	const openSearch = createOpenSearch({ url: 'http://opensearch.test', username: 'user', password: 'password' });
+
+	assert.throws(() => createSearch(openSearch, { siteOrigin: 'www.ekstern.dev.nav.no' }), {
+		name: 'RangeError',
+		message: 'Not an origin, such as https://www.nav.no: "www.ekstern.dev.nav.no"',
 	});
 });

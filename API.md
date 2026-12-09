@@ -17,7 +17,18 @@ const archive = createArchive({
 	timeout: 20_000, // optional, the default, in milliseconds
 	indexPrefix: '', // optional, the default; 'replay-test-' reads 'replay-test-ingestion-pages-v1' and so on
 	periodFilter: 'on-site', // optional, the default; or 'changed'
+	siteOrigin: 'https://www.nav.no', // optional, the default; the origin of the URLs in the archive
 });
+createArchive({ ...options, siteOrigin: 'https://www.nav.no/aap' }); // throws RangeError: Not an origin, such as https://www.nav.no: "https://www.nav.no/aap"
+```
+
+### `archive.siteOrigin`
+
+Returns the origin that the URLs in the archive have.
+
+```ts
+archive.siteOrigin; // 'https://www.nav.no'
+createArchive({ ...options, siteOrigin: 'https://www.ekstern.dev.nav.no/' }).siteOrigin; // 'https://www.ekstern.dev.nav.no'
 ```
 
 ### `archive.page(key)`
@@ -304,7 +315,7 @@ openAnswerOf(navUrlsOf('nav.no/finnes-ikke'), undefined, candidates); // { answe
 openAnswerOf(navUrlsOf('nav.no/aap'), '2022-02-30', candidates); // throws RangeError: Not a date written as yyyy-mm-dd: 2022-02-30
 ```
 
-### `navUrlsOf(typed)`
+### `navUrlsOf(typed, siteOrigin)`
 
 Returns the URLs that the archive can have for a nav.no URL as a user typed it, the most exact first.
 
@@ -313,9 +324,13 @@ navUrlsOf('nav.no/aap/'); // ['https://www.nav.no/aap']
 navUrlsOf('https://www.nav.no/sok?ord=aap#treff'); // ['https://www.nav.no/sok?ord=aap', 'https://www.nav.no/sok']
 navUrlsOf('https://www.nav.no/no/person/søk'); // ['https://www.nav.no/no/person/s%C3%B8k']
 navUrlsOf('https://example.com/aap'); // []
+navUrlsOf('www.nav.no/aap', 'https://www.ekstern.dev.nav.no'); // ['https://www.ekstern.dev.nav.no/aap']
+navUrlsOf('http://www.ekstern.dev.nav.no/aap', 'https://www.ekstern.dev.nav.no'); // ['https://www.ekstern.dev.nav.no/aap']
+navUrlsOf('www.ansatt.dev.nav.no/aap', 'https://www.ekstern.dev.nav.no'); // []
+navUrlsOf('https://www.ekstern.dev.nav.no/aap'); // []
 ```
 
-### `urlPrefixOf(typed)`
+### `urlPrefixOf(typed, siteOrigin)`
 
 Returns what the URL of a version has to start with, for the filter `urlPrefix`.
 
@@ -324,6 +339,18 @@ urlPrefixOf('www.nav.no/no/'); // 'https://www.nav.no/no/'
 urlPrefixOf('nav.no/søk'); // 'https://www.nav.no/s%C3%B8k'
 urlPrefixOf('https://example.com/'); // 'https://example.com/'
 urlPrefixOf('nav.no'); // undefined
+urlPrefixOf('www.nav.no/no/', 'https://www.ekstern.dev.nav.no'); // 'https://www.ekstern.dev.nav.no/no/'
+urlPrefixOf('www.ekstern.dev.nav.no', 'https://www.ekstern.dev.nav.no'); // undefined
+```
+
+### `siteOriginOf(value)`
+
+Returns an origin without the slash at the end, and throws a `RangeError` for a value that is not an origin.
+
+```ts
+siteOriginOf('https://www.ekstern.dev.nav.no/'); // 'https://www.ekstern.dev.nav.no'
+siteOriginOf('http://localhost:8080'); // 'http://localhost:8080'
+siteOriginOf('www.ekstern.dev.nav.no'); // throws RangeError: Not an origin, such as https://www.nav.no: "www.ekstern.dev.nav.no"
 ```
 
 ### `SITE_ORIGIN`
@@ -523,6 +550,7 @@ import { createOpenSearch, createSearch } from '@navikt/navno-archive-client';
 
 const { search, filterValues } = createSearch(createOpenSearch(options), {
 	periodFilter: 'on-site', // optional, the default; or 'changed'
+	siteOrigin: 'https://www.nav.no', // optional, the default
 });
 const result = await search({ text: '"10–14"' });
 result.matchingPages; // 1
@@ -561,12 +589,14 @@ await snapshotTitles([]); // []
 await pageWithUrl('https://www.nav.no/aap', '2019-01-01T00:00:00.000Z'); // undefined
 ```
 
-### `createUrlLookup(openSearch, reader)`
+### `createUrlLookup(openSearch, reader, options)`
 
 Makes `openByUrl()` of `createArchive()`, reading each page with `reader.page()`, `reader.versions()` and `reader.title()`.
 
 ```ts
-const { openByUrl } = createUrlLookup(createOpenSearch(options), createArchive(options));
+const { openByUrl } = createUrlLookup(createOpenSearch(options), createArchive(options), {
+	siteOrigin: 'https://www.nav.no', // optional, the default
+});
 await openByUrl({ url: 'https://www.nav.no/aap?x=1', on: '2024-01-01' });
 // { answer: 'page', key: 'baf59cae-6de9-48fb-b8fb-4d873a275112:no', on: '2024-01-01' }
 ```
@@ -742,6 +772,7 @@ import type {
 	Sort,
 	StoredFile,
 	UrlAnswer,
+	UrlLookupOptions,
 	UrlLookupReader,
 	UrlQuestion,
 	Version,

@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { createArchive } from '../src/archive.ts';
+import { createUrlLookup } from '../src/openByUrl.ts';
+import { createOpenSearch } from '../src/openSearch.ts';
 import { describeArchive } from './archiveCases.ts';
 import { fakeOpenSearch } from './fakeOpenSearch.ts';
 import { documentsOf, KEYS, pageSnapshot, SAMPLE_CSS, sampleDocuments } from './sampleArchive.ts';
@@ -406,4 +408,98 @@ describe('createArchive', () => {
 
 		await assert.rejects(archive.page(KEYS.aap));
 	});
+
+	test('has the origin of nav.no as the origin of its URLs when it is given none', () => {
+		assert.equal(setUp().archive.siteOrigin, 'https://www.nav.no');
+	});
+
+	test('has the origin that it is given, without the slash at the end', () => {
+		const archive = createArchive({
+			url: URL_OF_FAKE,
+			username: 'user',
+			password: 'password',
+			siteOrigin: 'https://www.ekstern.dev.nav.no/',
+		});
+
+		assert.equal(archive.siteOrigin, 'https://www.ekstern.dev.nav.no');
+	});
+
+	test('throws a RangeError with the value for an origin that is not an origin, before any request', () => {
+		const { fetch, requests } = fakeOpenSearch(sampleDocuments());
+		const options = { url: URL_OF_FAKE, username: 'user', password: 'password', fetch };
+
+		assert.throws(() => createArchive({ ...options, siteOrigin: 'https://www.ekstern.dev.nav.no/aap' }), {
+			name: 'RangeError',
+			message: 'Not an origin, such as https://www.nav.no: "https://www.ekstern.dev.nav.no/aap"',
+		});
+		assert.throws(() => createArchive({ ...options, siteOrigin: '' }), { name: 'RangeError' });
+		assert.deepEqual(requests, []);
+	});
+
+	// Found in the viewer in dev on 2026-12-09: every URL in the archive there starts with
+	// https://www.ekstern.dev.nav.no, and `openByUrl()` and the filter `urlPrefix` looked up https://www.nav.no
+	test('looks up a URL on nav.no, and a URL on the origin, as the path on the origin that it is given', async () => {
+		const asked: unknown[] = [];
+		// The fake doesn't know the searches of `openByUrl()`, so this `fetch` records the URLs that each one asks for,
+		// and answers as OpenSearch does for a URL that no page has had
+		const recording: typeof fetch = async (_input, init) => {
+			const body = JSON.parse(typeof init?.body === 'string' ? init.body : '') as {
+				query: { terms: Record<string, unknown> };
+			};
+			asked.push(body.query.terms);
+			return Response.json({ took: 0 });
+		};
+		const options = { url: URL_OF_FAKE, username: 'user', password: 'password', fetch: recording };
+		const dev = createArchive({ ...options, siteOrigin: 'https://www.ekstern.dev.nav.no' });
+
+		assert.deepEqual(await dev.openByUrl({ url: 'www.nav.no/aap' }), { answer: 'never' });
+		await dev.openByUrl({ url: 'https://www.ekstern.dev.nav.no/aap' });
+		await createArchive(options).openByUrl({ url: 'www.nav.no/aap' });
+
+		const devUrls = ['https://www.ekstern.dev.nav.no/aap'];
+		assert.deepEqual(asked, [
+			{ url: devUrls },
+			{ lastSeenUrl: devUrls },
+			{ url: devUrls },
+			{ lastSeenUrl: devUrls },
+			{ url: ['https://www.nav.no/aap'] },
+			{ lastSeenUrl: ['https://www.nav.no/aap'] },
+		]);
+	});
+
+	test('answers never without a request for a URL on the origin in dev, when it is not given that origin', async () => {
+		const { archive, requests } = setUp();
+
+		assert.deepEqual(await archive.openByUrl({ url: 'https://www.ekstern.dev.nav.no/aap' }), { answer: 'never' });
+		assert.deepEqual(requests, []);
+	});
+
+	test('filters the search on the start of a URL on the origin that it is given', async () => {
+		const prefixes: string[] = [];
+		const recording: typeof fetch = async (_input, init) => {
+			prefixes.push(...((typeof init?.body === 'string' ? init.body : '').match(/"prefix":\{"url":"[^"]*"\}/gu) ?? []));
+			// As OpenSearch answers a search for the keys of the hits when no version matches
+			return Response.json({ took: 0, aggregations: { byKey: { sum_other_doc_count: 0 }, pages: { count: 0 } } });
+		};
+		const archive = createArchive({
+			url: URL_OF_FAKE,
+			username: 'user',
+			password: 'password',
+			fetch: recording,
+			siteOrigin: 'https://www.ekstern.dev.nav.no',
+		});
+
+		await archive.search({ text: 'aap', urlPrefix: 'www.nav.no/no/' });
+
+		assert.deepEqual(prefixes, ['"prefix":{"url":"https://www.ekstern.dev.nav.no/no/"}']);
+	});
+});
+
+test('createUrlLookup() throws a RangeError for an origin that is not an origin, when the lookup is made', () => {
+	const options = { url: URL_OF_FAKE, username: 'user', password: 'password' };
+
+	assert.throws(
+		() => createUrlLookup(createOpenSearch(options), createArchive(options), { siteOrigin: 'https://www.nav.no/aap' }),
+		{ name: 'RangeError', message: 'Not an origin, such as https://www.nav.no: "https://www.nav.no/aap"' }
+	);
 });

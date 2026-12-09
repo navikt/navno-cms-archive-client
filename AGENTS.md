@@ -38,7 +38,7 @@ The files in `src/`:
   `versions()`, `snapshot()`, `file()` and `stylesheet()`. `pages()`, which listed the first 100 pages for the start
   page of steps 1 to 3 of the viewer, was removed on 2026-12-08. The types `PageSummary`, `Version`, `Snapshot` and
   `StoredFile` are what those return. An `Archive` also has the seven functions of the four files `search.ts`,
-  `openByUrl.ts`, `coverage.ts` and `linkedFrom.ts`.
+  `openByUrl.ts`, `coverage.ts` and `linkedFrom.ts`, and `siteOrigin`, the origin of the URLs in the archive.
 - `openSearch.ts`: `createOpenSearch()`. The client that every file here sends its requests to OpenSearch with:
   `request()`, `readDocument()`, `search()`, and the names of the four indices. `documentId()`, which makes the id of a
   document.
@@ -48,7 +48,7 @@ The files in `src/`:
   `matchingVersionsBody()`, `statusKeysBody()`, `newestAtBody()`, `filterValuesBody()` and `filterClauses()`. The
   numbers of the search are constants in this file, such as `HITS_PER_PAGE` and `TITLE_WEIGHT`.
 - `openByUrl.ts`: `createUrlLookup()`, with `openByUrl()`: the page that a nav.no URL belongs to on a date. The types
-  `UrlQuestion` and `UrlAnswer`.
+  `UrlQuestion`, `UrlAnswer` and `UrlLookupOptions`.
 - `coverage.ts`: `createCoverage()`, with `coverage()`: the time of the oldest snapshot, and the time that every page
   on the site has been checked since. The type `Coverage`.
 - `linkedFrom.ts`: `createLinkLookup()`, with `linkedFrom()`: the pages that linked to a URL on a date;
@@ -65,7 +65,8 @@ The files in `src/`:
 - `excerpt.ts`: `excerptOf()` and `markedPartsOf()`. They make the excerpt of a hit from what OpenSearch marked: parts
   of text, each one marked or not.
 - `siteUrl.ts`: `navUrlsOf()`, which reads a nav.no URL as a user types it, in the forms that the archive can have it
-  in. `urlPrefixOf()` does the same for the start of a URL. `SITE_ORIGIN` is the origin of the URLs in the archive.
+  in. `urlPrefixOf()` does the same for the start of a URL. Both take the origin of the URLs in the archive, and
+  `siteOriginOf()` checks such an origin. `SITE_ORIGIN` is the origin of nav.no, and the default.
 - `openAnswer.ts`: `openAnswerOf()`, which chooses the answer of "Open a historical page" from the pages that have had
   a URL.
 - `fileStore.ts`: the type `FileStore`, with `read()`. `objectNameOf()` and `OBJECT_NAME`, the name of the object
@@ -301,7 +302,9 @@ folder of the plans has each request as JSON, with what OpenSearch returned for 
   typed with its `dateOf()` first.
 - **The filters on type, language and URL are on the version, and not on the page.** A page that has changed its type
   is found by the type that the version with the words had. `urlPrefixOf()` reads what the user typed after "URL
-  starts with" into the form that the archive has.
+  starts with" into the form that the archive has, on the origin of the archive: with
+  `siteOrigin: 'https://www.ekstern.dev.nav.no'`, `www.nav.no/no/` is `https://www.ekstern.dev.nav.no/no/`. The whole
+  site, on nav.no or on that origin, is no filter.
 - **A page of hits has ten hits, and page 1000 is the last.** OpenSearch returns the first 10 000 hits of a search and
   no more: on 2026-12-07, `from: 9991` with `size: 10` was answered with status 400. For a later page, `search()` asks
   for no hits, and returns the count.
@@ -348,6 +351,16 @@ folder of the plans has each request as JSON, with what OpenSearch returned for 
   B alone on 1 June 2022 the answer is `other-url`, without `until` and `since`.
 - **A URL is read as a user types it.** `navUrlsOf()` reads `nav.no/aap/`, `http://www.nav.no/aap#hvem` and `/aap` as
   `https://www.nav.no/aap`. A text that is not a URL on nav.no is answered with `never`, without a request.
+- **A URL on nav.no is read as the same path on the origin of the archive.** That origin is the option `siteOrigin` of
+  `createArchive()`, `https://www.nav.no` when it is not given. The hosts that are read as the site are `www.nav.no` and
+  `nav.no`, always, and the host of the origin, with its port. With `siteOrigin: 'https://www.ekstern.dev.nav.no'`,
+  `/aap`, `www.nav.no/aap/` and `http://www.ekstern.dev.nav.no/aap` are all `https://www.ekstern.dev.nav.no/aap`, and
+  `www.ansatt.dev.nav.no/aap` is no URL on the site. nav.no is read always, because the form asks for the URL of the
+  page on nav.no, the field of the filter starts with `www.nav.no/`, and a page in dev has the path that it has on
+  nav.no. A list of more hosts is not an option.
+- **An origin that is not an origin throws a `RangeError` when the archive is made.** `siteOriginOf()` takes `http:`
+  or `https:`, a host and a port, and a `/` at the end, and nothing else: no path, no query string, no fragment, no
+  username and no password. Without the check, a wrong value would answer `never` for every URL.
 - **A URL with a query string is looked up with it, and then without it.** A pasted link often has a query string that
   the page never had. `navUrlsOf()` returns both URLs, the one as it was typed first, and the answer is from the pages
   that have had the first of them that any page has had. A page whose key is made from its path and its query string,
@@ -432,10 +445,10 @@ The package depends on what the ingester stores. A change in navno-cms-archive-i
   for the newest snapshot of each page at the start of the period, and then for the versions. A snapshot that was
   stored between the two requests, with a time before that start, would not be in the answer. The app stores a
   snapshot with the time it fetched the page, and the replay runs before the app is started.
-- **The URLs of the archive start with `https://www.nav.no`.** The replay makes the URL of a snapshot from
-  `PUBLIC_ORIGIN`, so an archive in dev can have another origin, and `navUrlsOf()` and `urlPrefixOf()` then find
-  nothing there. `SITE_ORIGIN` in `src/siteUrl.ts` is the one place. What the test archive in dev has was not looked at:
-  nothing is deployed.
+- **The URLs of the archive start with one origin, which the reader is given as `siteOrigin`.** The replay makes the
+  URL of a snapshot from `PUBLIC_ORIGIN`, and the app from `SITE_ORIGIN` or `PUBLIC_ORIGIN`. In prod that is
+  `https://www.nav.no`, the default. The test archive of the replay in dev has `https://www.ekstern.dev.nav.no`
+  (`publicOrigin` in the ingester's `.nais/vars-dev.yml`). An archive whose URLs have two origins is read on one.
 - **Four limits of OpenSearch are the defaults.** A search returns its first 10 000 hits (`index.max_result_window`).
   An aggregation returns at most 65 535 buckets (`search.max_buckets`), and a query takes 65 536 terms
   (`index.max_terms_count`): the keys of every page fit in both. At most 1 000 000 characters of a text are analyzed
@@ -469,8 +482,8 @@ The package depends on what the ingester stores. A change in navno-cms-archive-i
   passes against the fake and fails against the real one shows where the fake is wrong.
 - **What the search finds is tested against a real OpenSearch only.** The fake finds no words: the analysis of words,
   the excerpts, `collapse` and the aggregations are OpenSearch's own. The tests are in `test/opensearch/`, and
-  `pnpm test:opensearch` runs them: `search.test.ts`, `searchText.test.ts`, `openByUrl.test.ts` and
-  `coverage.test.ts`, next to the cases of the reader in `archive.test.ts`.
+  `pnpm test:opensearch` runs them: `search.test.ts`, `searchText.test.ts`, `openByUrl.test.ts`, `coverage.test.ts` and
+  `siteOrigin.test.ts`, next to the cases of the reader in `archive.test.ts`.
 - **The requests of `search()`, `filterValues()` and `coverage()` are tested without OpenSearch too.**
   `test/searchRequests.test.ts` and `test/coverage.test.ts` give the client a `fetch` of the test's own, which records
   each request and answers in the form that the local OpenSearch answered in on 2026-12-08. They test what no answer
@@ -505,6 +518,17 @@ The package depends on what the ingester stores. A change in navno-cms-archive-i
   2026-12-06 and 2026-12-08, were run there. Their records are in the viewer's `AGENTS.md`, under "Tests". Do the same
   for a new rule: remove the rule, and check that its test fails.
 - On 2026-12-08, `pnpm test` ran 257 tests and `pnpm test:opensearch` 179.
+- **The viewer in dev found on 2026-12-09 that every URL was answered with `never`.** "Open a historical page" said
+  that the archive has no page that has had the URL, for every URL, and the filter "URL starts with" found no page.
+  Every URL in the test archive in dev starts with `https://www.ekstern.dev.nav.no`, and the package read what a user
+  typed as a URL on `https://www.nav.no` only: `www.nav.no/aap` was looked up as `https://www.nav.no/aap`, and
+  `https://www.ekstern.dev.nav.no/aap` was no URL on the site. The origin is the option `siteOrigin` since then. No test
+  had found it, because every archive in the tests had URLs on `https://www.nav.no`, and so did the local archive. The
+  tests for it follow the comment `Found in the viewer in dev on 2026-12-09`, and `test/opensearch/siteOrigin.test.ts`
+  stores an archive with URLs on the origin in dev (prefix `viewer-test-origin-`). 21 behaviours of the change were removed
+  from `src/` one at a time, and a test failed for 20. The one left changes nothing: the origin that a text that
+  starts with `/` is read on, because `www.nav.no` is always a host of the site and the URL that is returned has the
+  origin of the archive. After the change, `pnpm test` ran 278 tests and `pnpm test:opensearch` 184.
 
 ## What differs from the code in the viewer
 

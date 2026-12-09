@@ -4,7 +4,7 @@
 import * as s from '@itsy/speck';
 import { startOfNextDay } from './format.ts';
 import { type Candidate, type OpenAnswer, openAnswerOf } from './openAnswer.ts';
-import { navUrlsOf } from './siteUrl.ts';
+import { navUrlsOf, SITE_ORIGIN, siteOriginOf } from './siteUrl.ts';
 import type { Archive } from './archive.ts';
 import type { OpenSearch } from './openSearch.ts';
 
@@ -23,6 +23,15 @@ export type UrlQuestion = { url: string; on?: string };
 
 /** What `createUrlLookup()` reads a page with: the functions of the reader of the archive. */
 export type UrlLookupReader = Pick<Archive, 'page' | 'versions' | 'title'>;
+
+/** The options of `createUrlLookup()`. */
+export type UrlLookupOptions = {
+	/**
+	 * The origin that the URLs in the archive have. A URL on nav.no is read as the same path on it.
+	 * @default SITE_ORIGIN
+	 */
+	siteOrigin?: string;
+};
 
 // The most pages that one URL is looked up for. More than two is not expected.
 const MOST_PAGES = 100;
@@ -50,7 +59,8 @@ const pageKeysSchema = s.standard(
 );
 
 /**
- * Makes `openByUrl()`, which finds the page that a nav.no URL belonged to on a date.
+ * Makes `openByUrl()`, which finds the page that a nav.no URL belonged to on a date. Throws a `RangeError` for a
+ * `siteOrigin` that is not an origin.
  *
  * `openByUrl()` throws a `RangeError` for a date that is not a date, before it sends a request. For a text that is not
  * a URL on nav.no, it answers `never` without a request. Otherwise it sends two searches at the same time: one for the
@@ -70,8 +80,13 @@ const pageKeysSchema = s.standard(
  * await openByUrl({ url: 'aap' }); // { answer: 'never' }, without a request
  * ```
  */
-export const createUrlLookup = (openSearch: OpenSearch, reader: UrlLookupReader) => {
+export const createUrlLookup = (
+	openSearch: OpenSearch,
+	reader: UrlLookupReader,
+	{ siteOrigin = SITE_ORIGIN }: UrlLookupOptions = {}
+) => {
 	const { snapshots: snapshotsIndex, pages: pagesIndex } = openSearch.indices;
+	const origin = siteOriginOf(siteOrigin);
 
 	// Returns the keys of the pages that have had one of the URLs, in a snapshot or as the URL they were last seen at,
 	// and the time each page that was last seen at one of them was last checked. An index that doesn't exist has no
@@ -125,7 +140,7 @@ export const createUrlLookup = (openSearch: OpenSearch, reader: UrlLookupReader)
 		if (on !== undefined && startOfNextDay(on) === undefined) {
 			throw new RangeError(`Not a date written as yyyy-mm-dd: ${on}`);
 		}
-		const urls = navUrlsOf(url);
+		const urls = navUrlsOf(url, origin);
 		if (urls.length === 0) return { answer: 'never' };
 
 		const { keys, checkedAtByKey } = await keysOf(urls);
